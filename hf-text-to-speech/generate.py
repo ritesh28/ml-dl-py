@@ -14,6 +14,9 @@ jobs.json format (either works):
   ]
 
 Optional per-job key on objects: speed.
+
+Each successful result also includes word-level timestamps (via whisper_timestamped)
+under "words"; disable with --no-word-timestamps.
 """
 
 from __future__ import annotations
@@ -33,18 +36,20 @@ DEFAULT_LANG_CODE = "a"
 DEFAULT_REPO_ID = "hexgrad/Kokoro-82M"
 DEFAULT_SAMPLE_RATE = 24_000
 DEFAULT_SPEED = 1.0
+DEFAULT_WHISPER_MODEL = "base"
 
 
 def _load_env() -> None:
-    """Load repo-root `.env` (or local `.env`) and expand HF_HOME."""
+    """Load repo-root `.env` (or local `.env`) and expand cache dirs."""
     here = Path(__file__).resolve().parent
     env_path = here.parent / ".env"
     if not env_path.is_file():
         env_path = here / ".env"
     load_dotenv(env_path)
 
-    if "HF_HOME" in os.environ:
-        os.environ["HF_HOME"] = os.path.expanduser(os.environ["HF_HOME"])
+    for key in ("HF_HOME", "WHISPER_HOME"):
+        if key in os.environ:
+            os.environ[key] = os.path.expanduser(os.environ[key])
 
 
 def _normalize_jobs(
@@ -98,6 +103,8 @@ def generate_from_list(
     lang_code: str = DEFAULT_LANG_CODE,
     repo_id: str = DEFAULT_REPO_ID,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
+    word_timestamps: bool = True,
+    whisper_model: str = DEFAULT_WHISPER_MODEL,
 ) -> list[dict[str, Any]]:
     """Synthesize one WAV per job.
 
@@ -109,8 +116,13 @@ def generate_from_list(
         "text": str,
         "output_path": str,
         "duration_s": float | None,
+        "words": [{"word": str, "start": float, "end": float}, ...] | None,
+        "words_error": str | None,
         "error": str | None,
       }
+
+    "words" is None when word_timestamps is False or timestamping failed
+    (audio generation can still be ok; see "words_error").
     """
     _load_env()
     jobs = _normalize_jobs(text_and_output_path_list, default_speed=speed)
@@ -139,12 +151,28 @@ def generate_from_list(
                 "text": text,
                 "output_path": str(path),
                 "duration_s": None,
+                "words": None,
+                "words_error": None,
                 "error": load_err,
             }
             for job_id, text, path, _ in jobs
         ]
 
     print(f"pipeline ready in {time.perf_counter() - load_t0:.1f}s", flush=True)
+
+    timestamper = None
+    timestamper_err: str | None = None
+    if word_timestamps:
+        print(f"loading whisper model={whisper_model!r} for word timestamps", flush=True)
+        ts_t0 = time.perf_counter()
+        try:
+            from word_timestamps import WordTimestamper
+
+            timestamper = WordTimestamper(whisper_model)
+            print(f"whisper ready in {time.perf_counter() - ts_t0:.1f}s", flush=True)
+        except Exception as exc:  # noqa: BLE001 — audio still useful without timings
+            timestamper_err = f"whisper load failed: {type(exc).__name__}: {exc}"
+            print(f"WARN {timestamper_err}", flush=True)
 
     import numpy as np
     import soundfile as sf
@@ -173,6 +201,16 @@ def generate_from_list(
             audio_out = np.concatenate(chunks) if len(chunks) > 1 else chunks[0]
             sf.write(out_path, audio_out, sample_rate)
             duration_s = float(len(audio_out)) / float(sample_rate)
+
+            words: list[dict[str, Any]] | None = None
+            words_err = timestamper_err
+            if timestamper is not None:
+                try:
+                    words = timestamper(out_path)
+                except Exception as exc:  # noqa: BLE001 — keep the generated audio
+                    words_err = f"{type(exc).__name__}: {exc}"
+                    print(f"         WARN word timestamps failed: {words_err}", flush=True)
+
             wall_s = time.perf_counter() - t0
             entry = {
                 "id": job_id,
@@ -180,6 +218,8 @@ def generate_from_list(
                 "text": text,
                 "output_path": str(out_path),
                 "duration_s": round(duration_s, 3),
+                "words": words,
+                "words_error": words_err,
                 "error": None,
             }
             print(
@@ -196,6 +236,8 @@ def generate_from_list(
                 "text": text,
                 "output_path": str(out_path),
                 "duration_s": None,
+                "words": None,
+                "words_error": None,
                 "error": err,
             }
             print(
@@ -250,6 +292,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-id", default=DEFAULT_REPO_ID)
     parser.add_argument("--sample-rate", type=int, default=DEFAULT_SAMPLE_RATE)
     parser.add_argument(
+        "--no-word-timestamps",
+        action="store_true",
+        help="Skip whisper word-level timestamps",
+    )
+    parser.add_argument(
+        "--whisper-model",
+        default=DEFAULT_WHISPER_MODEL,
+        help="Whisper model for word timestamps (tiny, base, small, ...)",
+    )
+    parser.add_argument(
         "--results-json",
         type=Path,
         help="Optional path to write the results list as JSON",
@@ -273,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
             lang_code=args.lang_code,
             repo_id=args.repo_id,
             sample_rate=args.sample_rate,
+            word_timestamps=not args.no_word_timestamps,
+            whisper_model=args.whisper_model,
         )
     except ValueError as exc:
         print(f"ERROR invalid jobs: {exc}", file=sys.stderr, flush=True)
