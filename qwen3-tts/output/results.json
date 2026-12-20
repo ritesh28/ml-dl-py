@@ -1,0 +1,18 @@
+[
+  {
+    "index": 1,
+    "ok": true,
+    "text": "Hello from a cloned voice running locally on this Mac.",
+    "output_path": "/Users/riteshraj/Documents/my-github/ml-dl-py/qwen3-tts/output/01.wav",
+    "duration_s": 3.36,
+    "error": null
+  },
+  {
+    "index": 2,
+    "ok": true,
+    "text": "This second line reuses the same cloned voice.",
+    "output_path": "/Users/riteshraj/Documents/my-github/ml-dl-py/qwen3-tts/output/02.wav",
+    "duration_s": 3.6,
+    "error": null
+  }
+]

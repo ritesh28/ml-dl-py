@@ -14,6 +14,11 @@
       "root": "rembg-background-removal",
       "pythonVersion": "3.12",
       "extraPaths": ["rembg-background-removal/.venv/lib/python3.12/site-packages"]
+    },
+    {
+      "root": "qwen3-tts",
+      "pythonVersion": "3.12",
+      "extraPaths": ["qwen3-tts/.venv/lib/python3.12/site-packages"]
     }
   ]
 }

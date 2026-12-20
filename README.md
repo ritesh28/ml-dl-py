@@ -38,3 +38,4 @@ Notebooks / CLIs in [hf-text-to-speech](hf-text-to-speech/), [mflux-text-to-imag
 | [hf-text-to-speech](hf-text-to-speech/)                                             | Local TTS with hexgrad/Kokoro-82M from Hugging Face          |
 | [mflux-text-to-image](mflux-text-to-image/)                                         | FLUX.1-schnell via mflux/MLX (4-bit; not HF diffusers)       |
 | [rembg-background-removal](rembg-background-removal/)                               | Batch background removal with danielgatis/rembg              |
+| [qwen3-tts](qwen3-tts/)                                                             | Voice cloning with Qwen3-TTS-12Hz-1.7B-Base                  |
